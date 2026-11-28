@@ -1,0 +1,25 @@
+{
+  "voix": {
+    "modeles": ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"],
+    "voix": ["Arlo", "Puck"]
+  },
+  "calage": {
+    "modele_whisper": "small"
+  },
+  "sous_titres": {
+    "police": "Poppins",
+    "taille": 84,
+    "contour": 7,
+    "marge_bas": 430,
+    "mots_max": 3,
+    "couleur": "&H00FFFFFF",
+    "couleur_mot": "&H0033E1FF"
+  },
+  "montage": {
+    "zoom": 0.08,
+    "fin_silence": 0.6,
+    "badge_largeur": 540,
+    "badge_y": 620,
+    "volume_musique": 0.08
+  }
+}

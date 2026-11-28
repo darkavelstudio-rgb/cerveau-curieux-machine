@@ -1,0 +1,95 @@
+name: Fabriquer un Short
+
+on:
+  push:
+    branches: [main]
+    paths: ["shorts/**"]
+  workflow_dispatch:
+    inputs:
+      dossier:
+        description: "Nom du dossier dans shorts/ (ex : 2026-11-30-effet-projecteur)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fabrique-shorts
+  cancel-in-progress: false
+
+jobs:
+  short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Quels Shorts monter ?
+        id: d
+        env:
+          DOSSIER: ${{ inputs.dossier }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$DOSSIER" ]; then
+            echo "list=shorts/$DOSSIER" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" HEAD -- shorts)
+          else
+            files=$(git ls-files shorts)
+          fi
+          list=$(echo "$files" | awk -F/ 'NF>=3{print $1"/"$2}' | sort -u | while read -r d; do [ -f "$d/script.txt" ] && echo "$d"; done | tr '\n' ' ')
+          echo "Dossiers : $list"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.d.outputs.list != ''
+        with:
+          python-version: "3.11"
+
+      - name: Cache des modèles
+        if: steps.d.outputs.list != ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+            ~/.cache/torch
+          key: modeles-v1-${{ hashFiles('requirements.txt') }}
+
+      - name: Installation
+        if: steps.d.outputs.list != ''
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r requirements.txt
+
+      - name: Montage
+        if: steps.d.outputs.list != ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LIST: ${{ steps.d.outputs.list }}
+        run: |
+          for d in $LIST; do python machine/make_short.py "$d"; done
+
+      - name: Publier les vidéos (onglet Releases)
+        if: steps.d.outputs.list != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          for f in sortie/*.mp4; do
+            name=$(basename "$f" .mp4)
+            gh release create "short-$name-${{ github.run_number }}" "$f" \
+              --title "🎬 $name" --notes-file "sortie/$name.md"
+          done
+
+      - name: Garder la voix générée (évite de la refaire)
+        if: steps.d.outputs.list != ''
+        run: |
+          git config user.name "machine-cerveau-curieux"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f shorts/*/_voix_auto.wav 2>/dev/null || true
+          git diff --cached --quiet || (git commit -m "Voix générée [skip ci]" && git push)
