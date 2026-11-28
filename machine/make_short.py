@@ -81,22 +81,18 @@ def read_scenes(folder, n):
     return scenes if len(scenes) == n else None
 
 
-def clip_scores(files, scenes):
-    """Similarité image ↔ description de scène (modèle CLIP, gratuit, sur CPU)."""
+def semantic_scores(files, scenes):
+    """Similarité de sens entre le nom de l'image (légende Flow) et la scène du prompt."""
     try:
         from sentence_transformers import SentenceTransformer
-        from PIL import Image
         import numpy as np
-        model = SentenceTransformer("clip-ViT-B-32")
-        texts = [" ".join(s.split()[:40]) for s in scenes]
-        ti = model.encode([Image.open(f).convert("RGB") for f in files], normalize_embeddings=True)
-        tt = model.encode(texts, normalize_embeddings=True)
-        sim = ti @ tt.T
-        # normalisation par image : on garde l'écart relatif
-        sim = (sim - sim.mean(axis=1, keepdims=True)) / (sim.std(axis=1, keepdims=True) + 1e-6)
-        return np.asarray(sim)
+        model = SentenceTransformer("all-MiniLM-L6-v2")
+        caps = [re.sub(r"_[0-9a-f]{6,}$", "", f.stem).replace("_", " ").replace("…", "") for f in files]
+        a = model.encode(caps, normalize_embeddings=True)
+        b = model.encode([" ".join(x.split()[:60]) for x in scenes], normalize_embeddings=True)
+        return np.asarray(a @ b.T)
     except Exception as e:
-        log("CLIP indisponible :", str(e)[:120])
+        log("Analyse de sens indisponible :", str(e)[:120])
         return None
 
 
@@ -123,10 +119,10 @@ def order_images(folder, beats):
         for j, b in enumerate(st):
             stems_b = {x[:5] for x in b}
             score[i, j] = sum(1 for x in a if x in b or x[:5] in stems_b) / (len(a) or 1)
-    clip = clip_scores(files, scenes)
-    if clip is not None:
-        score = score * 0.5 + clip          # l'image elle-même compte plus que son nom
-        log("Ordre des images vérifié par analyse visuelle (CLIP).")
+    sem = semantic_scores(files, scenes)
+    if sem is not None:
+        score = sem + 0.3 * score
+        log("Ordre des images vérifié par analyse du sens.")
     rows, cols = linear_sum_assignment(-score)
     slot = {c: files[r] for r, c in zip(rows, cols)}
     log(f"Images remises dans l'ordre grâce aux prompts ({len(slot)}/{len(scenes)}).")
